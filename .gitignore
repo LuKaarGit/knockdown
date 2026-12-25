@@ -1,0 +1,14 @@
+.dotnet/
+.nuget/
+bin/
+obj/
+.godot/
+shots/
+tools/
+best.txt
+crash.txt
+*.blend
+*.blend1
+build.sh
+Play.bat
+.gdignore

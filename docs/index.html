@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knockdown: break the whole town</title>
+<meta name="description" content="A destruction game for Windows with real physics. Every wall can break and every piece stays.">
+<meta property="og:title" content="Knockdown"><meta property="og:description" content="Knock out the supports and the building comes down. Free download for Windows.">
+<meta property="og:image" content="https://lukaargit.github.io/knockdown/office.jpg">
+<style>
+:root{--ink:#22201c;--soft:#5d574d;--paper:#f3efe6;--line:#d8d0c0;--orange:#c9500a}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 Bahnschrift,"Segoe UI",system-ui,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+header{padding:56px 0 28px}h1{font:900 clamp(44px,10vw,104px)/.95 "Arial Black",Impact,sans-serif;letter-spacing:-.04em;margin:0 0 18px;text-transform:uppercase}
+.lead{font-size:21px;max-width:34em;margin:0 0 26px}
+.get{display:inline-block;background:var(--orange);color:#fff;text-decoration:none;font-weight:700;font-size:20px;padding:15px 26px;border-radius:4px}
+.get:hover,.get:focus-visible{background:#a63f04}.small{color:var(--soft);font-size:15px;margin:12px 0 0}
+img{display:block;width:100%;height:auto;border-radius:4px}figure{margin:0}figcaption{color:var(--soft);font-size:15px;padding-top:8px}
+.pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:20px;margin:26px 0 12px}
+h2{font-size:27px;margin:46px 0 10px}ol,ul{padding-left:1.3em;max-width:44em}li{margin:7px 0}
+table{border-collapse:collapse;width:100%;max-width:620px}td{border-bottom:1px solid var(--line);padding:8px 14px 8px 0;vertical-align:top}td:first-child{font-weight:700;width:46%}
+a{color:#a63f04}footer{border-top:1px solid var(--line);margin-top:54px;padding:22px 0 46px;color:var(--soft);font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Knockdown</h1>
+<p class="lead">Break a town apart with a hammer, rockets, charges, a wrecking ball and meteors. Walls get holes where you hit them, supports crack when they carry too much, and every broken piece stays where it falls.</p>
+<a class="get" href="https://github.com/LuKaarGit/knockdown/releases/latest/download/Knockdown-windows.zip">Download for Windows</a>
+<p class="small">69 MB zip. Windows 10 or 11, 64-bit. This is an early test version.</p>
+</header>
+<figure><img src="office.jpg" width="1600" height="900" alt="A broken office block slumped onto a heap of concrete, with glass all over the street"><figcaption>The office after its ground floor went.</figcaption></figure>
+<div class="pics">
+<figure><img src="topple.jpg" width="1600" height="900" loading="lazy" alt="The top of the office block tipping over onto its own rubble"><figcaption>Take out one side and it tips over.</figcaption></figure>
+<figure><img src="wall.jpg" loading="lazy" alt="A ragged hole blown through a brick wall"><figcaption>Holes are the shape of the hit.</figcaption></figure>
+<figure><img src="driving.jpg" loading="lazy" alt="Driving a car through the town"><figcaption>The cars can be driven, into things.</figcaption></figure>
+</div>
+<h2>How to start it</h2>
+<ol>
+<li>Download the zip, right click it and choose <b>Extract All</b>.</li>
+<li>Open the Knockdown folder and run <b>Knockdown.exe</b>.</li>
+<li>Windows may say it does not know this app, because the game is not signed. If you got it from this page, choose <b>More info</b>, then <b>Run anyway</b>.</li>
+<li>If the game asks for the Visual C++ runtime, install it from <a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">Microsoft</a> and start again.</li>
+</ol>
+<p>It needs a graphics card with OpenGL 4.3. It was built and tested on one PC, a Ryzen 7 7800X3D with an RTX 3060 Ti. On slower PCs a big collapse will play in slow motion.</p>
+<h2>Controls</h2>
+<table>
+<tr><td>W A S D, Shift, Space</td><td>Move, run, jump</td></tr>
+<tr><td>Left click</td><td>Use the tool</td></tr>
+<tr><td>Right click</td><td>Set off your charges</td></tr>
+<tr><td>Mouse wheel, 1 to 5</td><td>Change tool</td></tr>
+<tr><td>E</td><td>Get in or out of a car</td></tr>
+<tr><td>Q</td><td>Slow motion</td></tr>
+<tr><td>V</td><td>Fly</td></tr>
+<tr><td>R</td><td>Rebuild the town</td></tr>
+<tr><td>F11, M, Esc</td><td>Full screen, sound, menu</td></tr>
+</table>
+<h2>Tell us what broke</h2>
+<p>If something goes wrong, <a href="https://github.com/LuKaarGit/knockdown/issues">open an issue</a> and say what you were doing and which graphics card you have. If the game made a file called crash.txt, look through it and add it.</p>
+<footer>Built with BRUTAL, Copyright (c) 2024 Ahwoo Limited. Physics by Jolt. Surface photos from Poly Haven. <a href="https://github.com/LuKaarGit/knockdown">Source on GitHub</a></footer>
+</div>
+</body>
+</html>
