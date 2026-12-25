@@ -1,8 +1,8 @@
 # Knockdown
 
-A destruction game for Windows with real physics. Walls get holes where you hit them, every support has a load it can carry, and every broken piece stays in the world.
+A destruction game with real physics, for Windows and the browser. Walls get holes where you hit them, every support has a load it can carry, and every broken piece stays in the world.
 
-**[Download and controls](https://lukaargit.github.io/knockdown/)**
+**[Play in your browser](https://lukaargit.github.io/knockdown/play/)** or **[download it for Windows](https://lukaargit.github.io/knockdown/)**
 
 ![The office block after its ground floor went](docs/office.jpg)
 
@@ -19,6 +19,20 @@ You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dot
     dotnet run -c Release
 
 Checks: `Knockdown.exe --tests`, and `Knockdown.exe --bench` or `--bench town` for speed.
+
+## The browser version
+
+The same C# simulation is compiled to WebAssembly and runs on its own threads. The page (`web/page`) draws it with WebGL 2 and handles input and sound. `docs/play` is the built result.
+
+    dotnet workload install wasm-tools
+    sh web/native/build.sh <JoltPhysics checkout> st
+    sh web/native/build.sh <JoltPhysics checkout> mt
+    sh web/build.sh
+    node web/serve.mjs docs 8080
+
+- The scripts expect Git Bash, Node, and a .NET SDK with that workload in `.dotnet` inside this folder. `web/native/build.sh` names the Jolt commit.
+- `mt` uses several processor cores. Browsers only allow that on pages with two special headers, which GitHub Pages cannot send, so `sw.js` adds them. Where that fails, the page falls back to `st`, which runs on one core.
+- Add `?info` to the address for speed numbers, or `?one` to force the one-core version.
 
 ## Credits
 

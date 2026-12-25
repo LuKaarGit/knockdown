@@ -1,0 +1,16 @@
+Textures from Poly Haven (polyhaven.com), CC0:
+asphalt_02
+bark_brown_02
+beige_wall_001
+blue_metal_plate
+clay_roof_tiles_02
+concrete_debris
+concrete_pavement
+concrete_wall_008
+corrugated_iron_02
+red_brick
+rough_concrete
+rough_wood
+rusty_metal_02
+sparse_grass
+wood_planks

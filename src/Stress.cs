@@ -10,10 +10,20 @@ public sealed partial class World
     // What still stands is checked as a real frame: every lump can shift and turn, every glued face is a stiff spring, and
     // gravity pulls on all of it. Solving that (conjugate gradients on six unknowns per lump) gives the tension, crushing,
     // shear and bending in each joint. Joints past their limit give way, the load moves on, and the building comes down by itself.
+    // A browser page has one thread, so there it works on the frame for a few milliseconds of every step instead of beside it.
+    
+#if ONE_THREAD
+    const bool Alone = true;
+#else
+    const bool Alone = false;
+#endif
+    double _slice;
     void Stress()
     {
+        _slice = 4;
         foreach (var a in Assemblies)
         {
+            if (a.Slice is { } sl) { var from = System.Diagnostics.Stopwatch.GetTimestamp(); while (_slice > 0 && a.Slice != null) { if (!sl.Iterate(8)) { a.Solve = Task.FromResult(sl.Finish()); a.Slice = null; } _slice -= System.Diagnostics.Stopwatch.GetElapsedTime(from).TotalMilliseconds; from = System.Diagnostics.Stopwatch.GetTimestamp(); } }
             if (a.Solve is { IsCompleted: true } t)
             {
                 a.Solve = null; if (t.IsFaulted) { Console.WriteLine(t.Exception); continue; }
@@ -25,14 +35,14 @@ public sealed partial class World
                 foreach (var b in r.Fail) { if (!b.Broken && R() < .25f) { var w = b.P; Fx.Dust(w, b.A.M, .5f, default); if (R() < .3f) Fx.Say(Snd.Creak, w, .5f); } Break(b); }
             }
             again:
-            if (a.Solve == null && a.StressDirty && a.Main is { Static: true, Dead: false } m) { a.StressDirty = false; var g = new Frame6(m); a.Solve = Task.Run(() => g.Solve(false)); }
+            if (a.Solve == null && a.Slice == null && a.StressDirty && a.Main is { Static: true, Dead: false } m) { a.StressDirty = false; var g = new Frame6(m); if (Alone) { g.Begin(false); a.Slice = g; } else a.Solve = Task.Run(() => g.Solve(false)); }
         }
     }
 
     /// <summary>Give every joint of a finished building enough strength for its own load plus a margin, as an engineer would.</summary>
     public static void Engineer(Cluster c, float margin, float raw, float spare) { var g = new Frame6(c); g.Spare = spare; g.Margin = margin; g.Raw = raw; var r = g.Solve(true); for (var i = 0; i < r.P.Length; i++) { r.P[i].U = r.U[i]; r.P[i].T = r.T[i]; } if (c.Asm != null) { c.Asm.SolveIts = r.Its; } }
 
-    sealed class Frame6
+    internal sealed class Frame6
     {
         readonly Piece[] _p; readonly Bond[] _b; readonly int[] _ia, _ib; readonly bool[] _fix; readonly Vector3[] _ra, _rb, _n, _f; readonly float[] _kn, _ks, _kr, _area; readonly float[] _tens, _crush;
         public float Margin = 1.6f, Raw = .2f, Spare = 2;
@@ -86,24 +96,39 @@ public sealed partial class World
             return res;
         }
 
-        public StressResult Solve(bool design)
+        bool _design; double _rz, _f2; int _its; System.Diagnostics.Stopwatch _sw = new(); Vector3[] _u = [], _t = [], _ru = [], _rt = [], _pu = [], _pt = [], _qu = [], _qt = []; float[] _iu = [], _it = [];
+        public StressResult Solve(bool design) { Begin(design); while (Iterate(int.MaxValue)) { } return Finish(); }
+
+        public void Begin(bool design)
         {
-            var sw = System.Diagnostics.Stopwatch.StartNew(); var n = _p.Length; var u = new Vector3[n]; var t = new Vector3[n]; var ru = new Vector3[n]; var rt = new Vector3[n]; var pu = new Vector3[n]; var pt = new Vector3[n]; var qu = new Vector3[n]; var qt = new Vector3[n];
-            var iu = new float[n]; var it = new float[n];
+            _sw.Start(); var n = _p.Length; var u = _u = new Vector3[n]; var t = _t = new Vector3[n]; var ru = _ru = new Vector3[n]; var rt = _rt = new Vector3[n]; var pu = _pu = new Vector3[n]; var pt = _pt = new Vector3[n]; var qu = _qu = new Vector3[n]; var qt = _qt = new Vector3[n];
+            var iu = _iu = new float[n]; var it = _it = new float[n]; _design = design;
             for (var i = 0; i < n; i++) if (!_fix[i]) { u[i] = _p[i].U; t[i] = _p[i].T; }
             for (var k = 0; k < _b.Length; k++) { int a = _ia[k], b = _ib[k]; var s = (_kn[k] + 2 * _ks[k]) / 3; iu[a] += s; iu[b] += s; it[a] += _kr[k] + s * _ra[k].LengthSquared() * .667f; it[b] += _kr[k] + s * _rb[k].LengthSquared() * .667f; }
             for (var i = 0; i < n; i++) { iu[i] = _fix[i] || iu[i] <= 0 ? 0 : 1 / iu[i]; it[i] = _fix[i] || it[i] <= 0 ? 0 : 1 / it[i]; }
             Mul(u, t, qu, qt); double rz = 0, f2 = 0;
             for (var i = 0; i < n; i++) { if (_fix[i]) continue; ru[i] = _f[i] - qu[i]; rt[i] = -qt[i]; pu[i] = ru[i] * iu[i]; pt[i] = rt[i] * it[i]; rz += Vector3.Dot(ru[i], pu[i]) + Vector3.Dot(rt[i], pt[i]); f2 += _f[i].LengthSquared() * iu[i]; }
-            var its = 0; var max = design ? 6000 : 2500;
-            while (its < max && rz > f2 * (design ? 1e-6 : 3e-6))
+            _rz = rz; _f2 = f2;
+        }
+
+        /// <summary>Do up to this many rounds. False once there is nothing left to do.</summary>
+        public bool Iterate(int rounds)
+        {
+            var n = _p.Length; Vector3[] u = _u, t = _t, ru = _ru, rt = _rt, pu = _pu, pt = _pt, qu = _qu, qt = _qt; float[] iu = _iu, it = _it; double rz = _rz, f2 = _f2; var design = _design; var its = _its; var max = design ? 6000 : 2500; var more = true;
+            while ((more = its < max && rz > f2 * (design ? 1e-6 : 3e-6)) && rounds-- > 0)
             {
                 Mul(pu, pt, qu, qt); double pq = 0; for (var i = 0; i < n; i++) pq += Vector3.Dot(pu[i], qu[i]) + Vector3.Dot(pt[i], qt[i]);
-                if (pq <= 0) break; var al = (float)(rz / pq); double z = 0;
+                if (pq <= 0) { more = false; break; } var al = (float)(rz / pq); double z = 0;
                 for (var i = 0; i < n; i++) { u[i] += pu[i] * al; t[i] += pt[i] * al; ru[i] -= qu[i] * al; rt[i] -= qt[i] * al; z += ru[i].LengthSquared() * iu[i] + rt[i].LengthSquared() * it[i]; }
                 var be = (float)(z / rz); rz = z; for (var i = 0; i < n; i++) { pu[i] = ru[i] * iu[i] + pu[i] * be; pt[i] = rt[i] * it[i] + pt[i] * be; }
                 its++;
             }
+            _rz = rz; _its = its; return more;
+        }
+
+        public StressResult Finish()
+        {
+            var n = _p.Length; Vector3[] u = _u, t = _t; double rz = _rz, f2 = _f2; var design = _design; var its = _its;
             if (its == 0 && !double.IsFinite(rz)) { Array.Clear(u); Array.Clear(t); }
             var res = new StressResult { P = _p, U = u, T = t, Its = its }; res.Rough = !design && rz > f2 * 5e-5; var over = new List<(float r, Bond b)>(); var load = new float[n];
             for (var k = 0; k < _b.Length; k++)
@@ -119,7 +144,7 @@ public sealed partial class World
             res.Strain = Strains(load, design);
             // Only the worst go each round; the rest get a chance once the load has moved.
             if (over.Count > 0) { var cut = MathF.Max(1, over.Max(o => o.r) * .45f); res.Fail = [.. over.Where(o => o.r >= cut).Select(o => o.b)]; }
-            res.Ms = sw.Elapsed.TotalMilliseconds; return res;
+            res.Ms = _sw.Elapsed.TotalMilliseconds; return res;
         }
     }
 }

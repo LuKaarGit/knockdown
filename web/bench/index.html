@@ -1,0 +1,7 @@
+<!doctype html><title>bench</title><script type="module">
+const say = s => fetch('/log', { method: 'POST', body: s }); for (const k of ['log', 'error', 'warn']) { const o = console[k]; console[k] = (...a) => { o(...a); say(a.map(x => x?.stack ?? String(x)).join(' ').slice(0, 1500)); }; }
+addEventListener('error', e => say('ERR ' + e.message)); addEventListener('unhandledrejection', e => say('REJ ' + (e.reason?.stack ?? e.reason)));
+say('isolated ' + crossOriginIsolated + ' cores ' + navigator.hardwareConcurrency);
+const a = (new URLSearchParams(location.search).get('a') ?? 'bench').split(','); const { dotnet } = await import('./_framework/dotnet.js');
+const { runMain, getConfig } = await dotnet.withApplicationArguments(...a).create(); say('EXIT ' + await runMain(getConfig().mainAssemblyName, a));
+</script>

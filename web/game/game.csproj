@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <!-- The browser build. -p:Threads=1 is the normal one, for pages that may use several cores; without it everything runs on one. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><RootNamespace>Knockdown</RootNamespace><AssemblyName>Knockdown</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><InvariantGlobalization>true</InvariantGlobalization><EnableDefaultCompileItems>false</EnableDefaultCompileItems><OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
+    <PublishTrimmed>true</PublishTrimmed><TrimMode>full</TrimMode><WasmBuildNative>true</WasmBuildNative><RunAOTCompilation>true</RunAOTCompilation><EmccMaximumHeapSize>2147483648</EmccMaximumHeapSize><CompressionEnabled>false</CompressionEnabled><DebugType>none</DebugType><WasmEmitSymbolMap>false</WasmEmitSymbolMap>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Threads)'=='1'"><WasmEnableThreads>true</WasmEnableThreads><Jolt>joltmt</Jolt><EmccExtraLDFlags>-Wl,--wrap=SystemNative_TryGetUInt32OSThreadId</EmccExtraLDFlags><BaseIntermediateOutputPath>obj/mt/</BaseIntermediateOutputPath><OutputPath>bin/mt/</OutputPath></PropertyGroup>
+  <PropertyGroup Condition="'$(Threads)'!='1'"><DefineConstants>$(DefineConstants);ONE_THREAD</DefineConstants><Jolt>joltst</Jolt><OutputPath>bin/st/</OutputPath></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/*.cs" Exclude="../../src/App.cs;../../src/Renderer.cs;../../src/Audio.cs;../../src/Program.cs;../../src/JobTest.cs;../../src/Tests.cs;../../src/Shaders.cs" /><Compile Include="Web.cs" />
+    <NativeFileReference Include="../native/$(Jolt)/jolt.a" /><EmbeddedResource Include="../../assets/kit.json" LogicalName="kit.json" />
+    <PackageReference Include="Ahwoo.Brutal.Core" Version="2026.10.4" /><PackageReference Include="Ahwoo.Brutal.Numerics" Version="2026.10.2" /><PackageReference Include="Ahwoo.Brutal.Jolt" Version="2026.10.4" />
+  </ItemGroup>
+</Project>

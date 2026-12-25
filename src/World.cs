@@ -36,7 +36,7 @@ public sealed class Cluster
 public sealed class Assembly
 {
     public string Name = ""; public float Volume, Lost, Value; public bool Job; public float3 Min = new(1e9f), Max = new(-1e9f);
-    public Cluster? Main; public readonly List<Piece> Over = []; public int Rough; public bool[] Carries = []; public float Book; public bool LoadDirty; bool _sd; public bool StressDirty { get => _sd; set { _sd = value; if (value) LoadDirty = true; } } public Task<StressResult>? Solve; public int SolveIts; public float Worst; public double SolveMs; public float Done => Volume > 0 ? Lost / Volume : 0;
+    public Cluster? Main; internal World.Frame6? Slice; public readonly List<Piece> Over = []; public int Rough; public bool[] Carries = []; public float Book; public bool LoadDirty; bool _sd; public bool StressDirty { get => _sd; set { _sd = value; if (value) LoadDirty = true; } } public Task<StressResult>? Solve; public int SolveIts; public float Worst; public double SolveMs; public float Done => Volume > 0 ? Lost / Volume : 0;
 }
 
 public readonly record struct MeshEdit(int Start, Vtx[] Data);
@@ -59,7 +59,8 @@ public sealed partial class World : IDisposable
     {
         if (!_init) { Jolt.RegisterDefaultAllocator(); Factory.Instance = Factory.Create(); Jolt.RegisterTypes(); _init = true; }
         Fx = fx;
-        _temp = TempAllocatorImplWithMallocFallback.Create(256_000_000); _jobs = JobSystemThreadPool.Create(2048, 8, Knob("THREADS", Math.Clamp(Environment.ProcessorCount - 4, 2, 14)));
+        // In a browser, 10 or more of these threads made quiet physics steps take up to seconds (Chrome on Windows, cause unknown). 8 or fewer did not.
+        _temp = TempAllocatorImplWithMallocFallback.Create(256_000_000); _jobs = JobSystemThreadPool.Create(2048, 8, Knob("THREADS", OperatingSystem.IsBrowser() ? Math.Clamp(Environment.ProcessorCount / 2, 1, 6) : Math.Clamp(Environment.ProcessorCount - 4, 2, 14)));
         _bpl = BroadPhaseLayerInterfaceTable.Create(4, 3); _bpl.MapObjectToBroadPhaseLayer(LStatic, 0); _bpl.MapObjectToBroadPhaseLayer(LMove, 1); _bpl.MapObjectToBroadPhaseLayer(LDebris, 2); _bpl.MapObjectToBroadPhaseLayer(LPlayer, 1);
         _pair = ObjectLayerPairFilterTable.Create(4);
         _pair.EnableCollision(LStatic, LMove); _pair.EnableCollision(LMove, LMove); _pair.EnableCollision(LMove, LDebris); _pair.EnableCollision(LStatic, LDebris); _pair.EnableCollision(LPlayer, LStatic); _pair.EnableCollision(LPlayer, LMove);

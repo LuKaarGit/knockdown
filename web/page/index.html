@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Knockdown</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Break a whole town apart in your browser.">
+<style>
+html,body{margin:0;height:100%;background:#0d0b09;overflow:hidden;color:#f6f3ec;font-family:Bahnschrift,"DIN Alternate","Avenir Next","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}#hud{pointer-events:none}
+#load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:34px;background:#0d0b09;transition:opacity .5s}#load.gone{opacity:0;pointer-events:none}#load img{width:min(42vw,620px)}#load.bad img,#load.bad .rail{display:none}
+.rail{width:min(42vw,420px);height:6px;background:#2a2521}#bar{height:100%;width:0;background:#ff8a2a;transition:width .3s}#msg{font-size:18px;max-width:640px;text-align:center;line-height:1.5;padding:0 24px;user-select:text;-webkit-user-select:text}a{color:#ff8a2a}
+</style></head><body>
+<canvas id="view"></canvas><canvas id="hud"></canvas>
+<div id="load"><img src="brutal.png" alt="BRUTAL"><div class="rail"><div id="bar"></div></div><div id="msg">Loading</div></div>
+<noscript>Knockdown needs JavaScript.</noscript>
+<script type="module">
+const say = t => { document.getElementById('msg').innerHTML = t; }, q = new URLSearchParams(location.search);
+// A page may only use several cores when it is served with two special headers. GitHub Pages cannot send them, so sw.js adds them; it takes over from the second load on, hence the one reload.
+async function cores() {
+  if (q.has('one')) return false; if (window.crossOriginIsolated) return true; if (!window.isSecureContext || !navigator.serviceWorker) return false; if (sessionStorage.getItem('again')) return false;
+  try { await navigator.serviceWorker.register('sw.js'); await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(no, 5000))]); sessionStorage.setItem('again', 1); location.reload(); return null; } catch { return false; }
+}
+const phone = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+if (phone && !q.has('test')) say('Knockdown needs a mouse and a keyboard, so open this page on a computer.');
+else { const mt = await cores(); if (mt !== null) { const m = await import('./main.js'); try { await m.run(mt); } catch (e) { m.fail(e); } } }
+</script></body></html>
