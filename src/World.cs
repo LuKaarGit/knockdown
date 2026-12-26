@@ -14,7 +14,7 @@ public sealed class Piece
 {
     public int Id; public Poly Geo = null!; public Mat M; public uint Color; public float Mass, Soot, Heat, Burn;
     public Cluster? Cl; public Assembly? Asm; public readonly List<Bond> Bonds = new(6);
-    public Shape Hull; public bool HasHull, Anchor, Home = true, Fuel; public int VStart, VCount; public float3[]? Tris; public uint[]? Tags; public bool Detail; public int Stamp, Seed; public bool Prop; public float Limit, Strain, Crack; public System.Numerics.Vector3 U, T;
+    public Shape Hull; public bool HasHull, Anchor, Home = true, Fuel; public int VStart, VCount; public float3[]? Tris; public uint[]? Tags; public bool Detail; public int Stamp, Seed; public bool Prop, Stale; public float Limit, Strain, Crack; public List<Mark>? Marks; public List<(float3 At, float Amt)>? Worn; public List<(float3 At, float R)>? Burnt; public sbyte Axis = -1; public int From; public System.Numerics.Vector3 U, T;
     public float3 C => Geo.Center;
 }
 
@@ -83,11 +83,11 @@ public sealed partial class World : IDisposable
 
     // ---- pieces ----
 
-    public Piece? AddPiece(Poly g, Mat m, uint color, Assembly? asm, float3[]? tris = null, uint[]? tags = null)
+    public Piece? AddPiece(Poly g, Mat m, uint color, Assembly? asm, float3[]? tris = null, uint[]? tags = null, float least = 1e-6f)
     {
-        if (g.Volume < 1e-6f || _freePiece.Count == 0 && PieceTop >= MaxPieces) return null;
+        if (g.Volume < least || _freePiece.Count == 0 && PieceTop >= MaxPieces) return null;
         var p = new Piece { Id = _freePiece.Count > 0 ? _freePiece.Pop() : PieceTop++, Geo = g, M = m, Color = color, Mass = g.Volume * Stuff.Of(m).Density, Asm = asm, Tris = tris, Tags = tags, Detail = tris != null };
-        Pieces[p.Id] = p; PieceCount++; { var gd = g.Max - g.Min; Gpu[p.Id] = new PieceGpu { Body = Dead, Color = color & 0xFFFFFF | (gd.X >= gd.Y && gd.X >= gd.Z ? 0u : gd.Y >= gd.Z ? 1u : 2u) << 24 }; } Upload(p);
+        Pieces[p.Id] = p; PieceCount++; { var gd = g.Max - g.Min; if (m is Mat.Paint or Mat.Hazard or Mat.Sheet && tris == null) { if (g.F.Any(f => f.Inner)) Meshed(p); else p.Tris = Tessellate(g); } Gpu[p.Id] = new PieceGpu { Body = Dead, Color = color & 0xFFFFFF | (gd.X >= gd.Y && gd.X >= gd.Z ? 0u : gd.Y >= gd.Z ? 1u : 2u) << 24 }; } Upload(p);
         return p;
     }
 
@@ -113,12 +113,17 @@ public sealed partial class World : IDisposable
 
     static uint Pack(float3 n) => (uint)(byte)(sbyte)(n.X * 127) | (uint)(byte)(sbyte)(n.Y * 127) << 8 | (uint)(byte)(sbyte)(n.Z * 127) << 16;
 
-    public void Upload(Piece p)
+    /// <summary>A part can change many times in one step. Its mesh is only made once, when the step is done.</summary>
+    public void Upload(Piece p) { if (!p.Stale) { p.Stale = true; _stale.Add(p); } }
+    readonly List<Piece> _stale = [];
+    void Meshes() { if (_stale.Count == 0) return; using var prof = Prof.In("mesh"); _stale.RemoveAll(p => { p.Stale = false; return Pieces[p.Id] != p; }); var made = new List<Vtx>[_stale.Count];
+        if (made.Length < 6) for (var i = 0; i < made.Length; i++) made[i] = Build(_stale[i]); else Parallel.For(0, made.Length, i => made[i] = Build(_stale[i]));
+        for (var i = 0; i < made.Length; i++) Place(_stale[i], made[i]); _stale.Clear();
+    }
+    List<Vtx> Build(Piece p)
     {
-        using var prof = Prof.In("mesh");
         var l = new List<Vtx>(); var id = (uint)p.Id | (uint)p.M << 20;
         if (p.M == Mat.Leaf && p.Tris == null) Leaves(p, l, id); else
-        if (p.M is Mat.Paint or Mat.Hazard or Mat.Sheet && p.Tris == null) { p.Tris = Tessellate(p.Geo); p.Tags = null; }
         if (p.Tris is { } t)
         {
             // Smooth shading across gentle angles so bodywork looks pressed, not chiselled, and stays right after a dent.
@@ -135,6 +140,13 @@ public sealed partial class World : IDisposable
                 var n = Pack(f.N); var i0 = id | (f.Inner ? 1u << 24 : 0);
                 for (var i = 2; i < f.P.Length; i++) { l.Add(new Vtx { P = f.P[0], N = n, Id = i0 }); l.Add(new Vtx { P = f.P[i - 1], N = n, Id = i0 }); l.Add(new Vtx { P = f.P[i], N = n, Id = i0 }); }
             }
+        Draw(p, l); if (p.M == Mat.Glass && p.Worn != null) Lines(p, l, id);
+        // Soot is laid on by distance from each blast, corner by corner, so it runs smoothly from one part to the next.
+        if (p.Burnt != null) for (var i = 0; i < l.Count; i++) { var v = l[i]; float s = 0; foreach (var (at, r) in p.Burnt) { var k = 1 - float3.Distance(v.P, at) / r; if (k > 0) s += k * .95f; } v.N = v.N & 0xFFFFFF | (uint)(MathF.Min(1, s) * 127) << 24; l[i] = v; }
+        return l;
+    }
+    void Place(Piece p, List<Vtx> l)
+    {
         var c = (l.Count + 35) / 36 * 36;
         if (p.VCount != c)
         {
@@ -180,8 +192,8 @@ public sealed partial class World : IDisposable
         depth = MathF.Min(depth, .32f); if (depth < .012f) return;
         foreach (var p in c.P)
         {
-            if (p.Tris is not { } t || float3.Distance(p.C, at) > radius + p.Geo.Radius) continue;
-            var hit = false;
+            if (p.Tris == null && !(Stuff.Metal(p.M) && p.M != Mat.Ball) || float3.Distance(p.C, at) > radius + p.Geo.Radius || p.Geo.Outside(at) > radius) continue;
+            var hit = false; if (Stuff.Metal(p.M)) { Meshed(p); Refine(p, at, radius, MathF.Max(.04f, radius * .34f)); } var t = p.Tris!; if (p.Marks != null) for (var i = 0; i < p.Marks.Count; i++) { var k = p.Marks[i]; var d = float3.Distance(k.P, at) / radius; if (d < 1) { k.P += dir * (depth * (1 - d) * (1 - d) * 1.0f); p.Marks[i] = k; } }
             for (var i = 0; i < t.Length; i++)
             {
                 var d = float3.Distance(t[i], at) / radius; if (d >= 1) continue;
@@ -333,7 +345,7 @@ public sealed partial class World : IDisposable
 
     public static float3 Grain(Piece p)
     {
-        if (p.M != Mat.Wood) return new(1);
+        if (p.M != Mat.Wood) return new(1); if (p.Axis >= 0) return new float3(1) - Unit(p.Axis) * .78f;
         var d = p.Geo.Max - p.Geo.Min; return d.X >= d.Y && d.X >= d.Z ? new(.22f, 1, 1) : d.Y >= d.Z ? new(1, .22f, 1) : new(1, 1, .22f);
     }
 
@@ -342,7 +354,7 @@ public sealed partial class World : IDisposable
     readonly PriorityQueue<Piece, float> _open = new();
 
     /// <summary>Spend energy breaking glue outward from a point in the body's own space. Returns how much was used.</summary>
-    public float DamageAt(Piece p, float3 at, float energy, float reach = 1)
+    public float DamageAt(Piece p, float3 at, float energy, float reach = 1, float3 dir = default, float foot = 0)
     {
         var c = p.Cl; if (c == null || energy < 5) return 0; var left = energy; ref readonly var st = ref Stuff.Of(p.M);
         OnHurt?.Invoke(p, energy, c.ToWorld(at)); if (p.Cl == null) return energy;
@@ -354,11 +366,14 @@ public sealed partial class World : IDisposable
             if (bits.Count == 0) foreach (var b in p.Bonds.ToArray()) Break(b);
             return MathF.Min(energy, 60);
         }
-        if (Brittle(p.M) && !p.Detail && (c.Static || c.P.Count > 8))
+        if (dir.LengthSquared() < .1f) dir = float3.NormalizeOrZero(p.C - at); if (Tough(c, p)) return Beat(c, p, at, energy, dir, foot);
+        if (Brittle(p.M) && (c.Static || c.P.Count > 8))
         {
             // A solid hit on something large knocks a hole the size of the hit; how big depends on what the wall is made of.
-            float Size(Mat m) => MathF.Min(1.9f, (m == Mat.Concrete ? .17f : .22f) * MathF.Cbrt(energy / Stuff.Of(m).Tough) * reach); var s = Size(p.M);
-            if (s > .15f && _craters < 10) { _craters++; if (Crater(c, at, m => Brittle(m) || m is Mat.Glass or Mat.Lamp ? Size(m) : 0) > 0) return MathF.Min(energy, st.Tough * s * s * 7); }
+            float Size(Mat m) => MathF.Min(1.9f, (m == Mat.Concrete ? .17f : .22f) * MathF.Cbrt(energy / Stuff.Of(m).Tough) * reach * (1 + .35f * p.Crack)); var s = Size(p.M); if (c.Static) s = MathF.Max(s, MathF.Min(foot * 1.15f, s * 1.3f)); var grow = s / MathF.Max(1e-3f, Size(p.M));
+            if (s > .15f && _craters < (Moving > 3000 ? 3 : Moving > 1200 ? 6 : 10)) { _craters++; if (Crater(c, new Blow(at, dir, Skin(p, at, dir), s, Rng, p.M == Mat.Concrete ? .75f : .95f), m => Brittle(m) || m is Mat.Glass or Mat.Lamp ? Size(m) * grow : 0) > 0) return MathF.Min(energy, st.Tough * s * s * 7); }
+            // Too weak to knock anything out: it cracks, and the next hit finds it weaker.
+            if (s <= .15f) { Crack(p, p.Crack + energy / (st.Tough * 5)); foreach (var b in p.Bonds) if (float3.Distance(b.P, at) < .4f) b.Health *= .93f; return energy * .5f; }
         }
         var cost = st.Tough * MathF.Pow(p.Geo.Volume, .667f) * 2.2f;
         if (energy > cost && p.Geo.Volume > st.MinVol * 7)
@@ -423,14 +438,14 @@ public sealed partial class World : IDisposable
             var v = l.Max(h => h.V); var im = (a == null || a.Static ? 0 : 1 / a.Mass) + (b == null || b.Static ? 0 : 1 / b.Mass); var energy = .5f / im * v * v * .55f; var at = l[0].P;
             Sound(a, b, at, v, energy);
             if (a is { Frozen: true } && b != null && b.Mass * v > a.Mass * .4f) Thaw(a); if (b is { Frozen: true } && a != null && a.Mass * v > b.Mass * .4f) Thaw(b);
-            float used = 0; var preA = a?.V ?? default; var preB = b?.V ?? default;
+            float used = 0; var preA = a?.V ?? default; var preB = b?.V ?? default; var way = float3.NormalizeOrZero((a?.VelAt(at) ?? default) - (b?.VelAt(at) ?? default)); static float Foot(Cluster? k) => k == null || k.Static ? 0 : k.P.Count == 1 ? MathF.Min(k.Radius, 1.3f) : MathF.Min(k.Radius * .4f, .7f);
             foreach (var h in l)
             {
                 var e = energy / l.Count * .5f; if (e < 20) continue;
                 // Whatever is softer takes more of it: a steel ball leaves the wall worse off than itself.
                 float ta = h.A == null ? 1e9f : Stuff.Of(h.A.M).Tough, tb = h.B == null ? 9000 : Stuff.Of(h.B.M).Tough; if (h.A == null) ta = 9000; var wa = Math.Clamp(2 * tb / (ta + tb), .15f, 1.85f);
-                if (h.A?.Cl == a && a != null) { used += Smash(a, h.A!, h.P, -h.N, e * wa); if (h.V > 4) Puff(h.A!, h.P, e); }
-                if (h.B?.Cl == b && b != null) { used += Smash(b, h.B!, h.P, h.N, e * (2 - wa)); if (h.V > 4) Puff(h.B!, h.P, e); }
+                if (h.A?.Cl == a && a != null) { used += Smash(a, h.A!, h.P, float3.Dot(-way, -h.N) > .1f ? -way : -h.N, e * wa, Foot(b)); if (h.V > 4) Puff(h.A!, h.P, e); }
+                if (h.B?.Cl == b && b != null) { used += Smash(b, h.B!, h.P, float3.Dot(way, h.N) > .1f ? way : h.N, e * (2 - wa), Foot(a)); if (h.V > 4) Puff(h.B!, h.P, e); }
             }
             if (a != null && !a.Static && energy > 2000) CrackThrough(a, a.ToLocal(at), energy);
             if (b != null && !b.Static && energy > 2000) CrackThrough(b, b.ToLocal(at), energy);
@@ -444,10 +459,10 @@ public sealed partial class World : IDisposable
     static bool Gave(List<Hit> l, bool first) { foreach (var h in l) { var p = first ? h.A : h.B; if (p != null && (p.Cl == null || p.Bonds.Count <= 1)) return true; } return false; }
     void Carry(Cluster c, float3 pre, float k) { if (c.Mass < 60) return; Thaw(c, 120); Bodies.GetLinearAndAngularVelocity(c.Body, out var v, out _); var u = pre * k; if (u.LengthSquared() > v.LengthSquared()) Bodies.SetLinearVelocity(c.Body, u); }
 
-    float Smash(Cluster c, Piece p, float3 at, float3 dir, float e)
+    float Smash(Cluster c, Piece p, float3 at, float3 dir, float e, float foot)
     {
-        var l = c.ToLocal(at); if (Stuff.Metal(p.M) && e > 400) Dent(c, l, float3.Transform(dir, floatQuat.Conjugate(c.Pose.Q)), MathF.Sqrt(e) / 420f, .35f + MathF.Cbrt(e) / 70f);
-        return DamageAt(p, l, e);
+        var l = c.ToLocal(at); var d = float3.Transform(dir, floatQuat.Conjugate(c.Pose.Q)); if (Stuff.Metal(p.M) && e > 400 && !Tough(c, p)) Dent(c, l, d, MathF.Sqrt(e) / 420f, .35f + MathF.Cbrt(e) / 70f);
+        return DamageAt(p, l, e, 1, d, foot);
     }
 
     void Puff(Piece p, float3 at, float e) { if (Stuff.Crumbles(p.M) && e > 150) Fx.Dust(at, p.M, MathF.Min(3.2f, .35f + MathF.Cbrt(e) / 30), p.Cl?.VelAt(at) * .2f ?? default); else if (Stuff.Metal(p.M) && e > 1500) Fx.Sparks(at, Math.Clamp((int)(e / 2500), 2, 14)); }
@@ -459,7 +474,7 @@ public sealed partial class World : IDisposable
     }
 
     /// <summary>A blast: breaks glue, shatters what is close, throws what comes loose, and passes through gaps the last blast made.</summary>
-    public void Explode(float3 at, float r, float power, Cluster? spare = null)
+    public void Explode(float3 at, float r, float power, Cluster? spare = null, float3 dir = default)
     {
         using var prof = Prof.In("blast");
         Fx.Blast(at, r, power); var near = new List<Cluster>();
@@ -468,15 +483,15 @@ public sealed partial class World : IDisposable
             if (c.Dead || c == spare || !c.Static && float3.Distance(c.WCom, at) > r + c.Radius) continue;
             if (c.Static && c.Asm != null && (float3.Clamp(at, c.Asm.Min, c.Asm.Max) - at).LengthSquared() > r * r) continue;
             var l = c.ToLocal(at); var any = false;
-            var solid = c.Static || c.P.Count > 8; if (solid) { var k = r * MathF.Cbrt(power); any = Crater(c, l, m => m switch { Mat.Brick => .37f * k, Mat.Concrete => .29f * k, Mat.Plaster => .44f * k, Mat.Roof => .42f * k, Mat.Wood => .38f * k, Mat.Glass or Mat.Lamp => .5f * k, _ => 0 }, .2f) > 0; if (c.Dead) continue; }
+            var solid = c.Static || c.P.Count > 8; if (solid) { var k = r * MathF.Cbrt(power); any = Crater(c, new Blow(l + float3.Transform(dir, floatQuat.Conjugate(c.Pose.Q)) * (r * .06f), dir.LengthSquared() > .1f ? float3.Transform(dir, floatQuat.Conjugate(c.Pose.Q)) : RDir(), default, r, Rng, dir.LengthSquared() > .1f ? 1.25f : 1, .2f), m => m switch { Mat.Brick => .37f * k, Mat.Concrete => .29f * k, Mat.Plaster => .44f * k, Mat.Roof => .42f * k, Mat.Wood => .38f * k, Mat.Glass or Mat.Lamp => .5f * k, _ => 0 }, Moving > 1200 ? .45f : .3f) > 0; if (c.Dead) continue; if (BlastMetal(c, l, r, power)) any = true; }
             foreach (var p in c.P.ToArray())
             {
                 if (p.Cl != c || float3.Distance(p.C, l) > r + p.Geo.Radius) continue; var d = p.Geo.Outside(l) / r; if (d >= 1) continue;
                 any = true; var i = (1 - d) * (1 - d) * power; ref readonly var st = ref Stuff.Of(p.M);
-                if (d < .75f) { p.Soot = MathF.Min(1, p.Soot + (1 - d / .75f) * .9f); p.Heat = MathF.Max(p.Heat, (1 - d / .75f) * 1.4f); if (Stuff.Burns(p.M) && d < .5f && R() < .22f) p.Burn = MathF.Max(p.Burn, R(5, 11)); }
+                if (d < .75f) { var b = p.Burnt ??= []; if (b.Count > 7) b.RemoveAt(0); b.Add((l, r * .75f)); Upload(p); p.Heat = MathF.Max(p.Heat, (1 - d / .75f) * 1.4f); if (Stuff.Burns(p.M) && d < .5f && R() < .22f) p.Burn = MathF.Max(p.Burn, R(5, 11)); }
                 OnHurt?.Invoke(p, i * 26000, c.ToWorld(p.C)); if (p.Cl != c) continue;
                 if (p.M is Mat.Glass or Mat.Lamp) { if (i > .02f) DamageAt(p, p.C + (l - p.C) * .3f, 500); continue; }
-                if (solid && Brittle(p.M) && !p.Detail) { if (d < .5f) Crack(p, MathF.Max(p.Crack, (.5f - d) * 1.3f)); continue; }
+                if (solid && Tough(c, p)) continue; if (solid && Brittle(p.M)) { if (d < .5f) Crack(p, MathF.Max(p.Crack, (.5f - d) * 1.3f)); continue; }
                 foreach (var b in p.Bonds.ToArray())
                 {
                     var hit = i * 24000 * R(.5f, 1.5f) / Stuff.Of(b.Other(p).M).Tough; var own = i * 24000 * R(.5f, 1.5f) / st.Tough; hit = MathF.Min(hit, own) * .5f / MathF.Max(.25f, MathF.Sqrt(b.Area));
@@ -490,7 +505,7 @@ public sealed partial class World : IDisposable
         Settle();
         foreach (var c in Clusters)
         {
-            if (c.Dead || c.Static || c == spare || float3.Distance(c.WCom, at) > r * 1.25f + c.Radius) continue; var l = c.ToLocal(at); var j = float3.Zero; var where = float3.Zero; float sum = 0;
+            if (c.Dead || c.Static || c == spare || float3.Distance(c.WCom, at) > r * 1.25f + c.Radius) continue; var l = c.ToLocal(at - dir * (r * .22f)); var j = float3.Zero; var where = float3.Zero; float sum = 0;
             foreach (var p in c.P) { var d = p.C - l; var q = p.Geo.Outside(l) / (r * 1.25f); if (q >= 1) continue; var k = (1 - q) * (1 - q) * MathF.Pow(p.Geo.Volume, .667f) * power * 9000; j += float3.NormalizeOrZero(d + new float3(0, .25f, 0)) * k; where += p.C * k; sum += k; }
             if (sum < 1e-3f) continue; var dv = j / c.Mass; var s = dv.Length(); if (s < .05f) continue; var go = float3.Transform(j / (s * c.Mass), c.Pose.Q); var room = MathF.Max(0, 17 - MathF.Max(0, float3.Dot(c.V, go))); if (s > room) j *= room / s;
             Thaw(c, 20); c.Blown = _tick + 1; Bodies.AddImpulse(c.Body, float3.Transform(j, c.Pose.Q), c.ToWorld(where / sum + RDir() * MathF.Min(.15f, c.Radius * .25f))); Bodies.ActivateBody(c.Body); c.Idle = 0; c.Stuck = false; c.Home = new(1e6f);
@@ -508,6 +523,7 @@ public sealed partial class World : IDisposable
             var list = _dirty.ToArray(); _dirty.Clear();
             _batching = true; foreach (var c in list) { c.Dirty = false; if (!c.Dead) Split(c); } _batching = false; Flush();
         }
+        Meshes();
     }
 
     readonly List<Piece> _raw = [];
@@ -549,7 +565,7 @@ public sealed partial class World : IDisposable
     {
         var t0 = Stopwatch.GetTimestamp(); _said = 0;
         using (Prof.In("physics")) Physics.Update(Dt, 1, (TempAllocator)_temp, (JobSystem)_jobs);
-        var t1 = Stopwatch.GetTimestamp(); _craters = 0; using (Prof.In("impacts")) Impacts(); Settle(); using (Prof.In("read")) Read(); using (Prof.In("supports")) { Stress(); Supports(); } using (Prof.In("slams")) Slams(); Settle(); using (Prof.In("cull")) Cull(); using (Prof.In("wake")) Wake();
+        var t1 = Stopwatch.GetTimestamp(); _craters = _rips = 0; _frays = Moving > 1200 ? 1 : 8; using (Prof.In("impacts")) Impacts(); Settle(); using (Prof.In("read")) Read(); using (Prof.In("supports")) { Stress(); Supports(); } using (Prof.In("slams")) Slams(); Settle(); using (Prof.In("cull")) Cull(); using (Prof.In("wake")) Wake();
         PhysMs = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds; BreakMs = Stopwatch.GetElapsedTime(t1).TotalMilliseconds; StepMs = PhysMs + BreakMs;
     }
 

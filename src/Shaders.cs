@@ -68,10 +68,10 @@ static class Shaders
         """;
 
     public const string MeshVs = Head + Bodies + """
-        out vec3 vP; out vec3 vN; out vec3 vR; out vec3 vRn; flat out uint vId; flat out uint vCol; flat out vec2 vSoot;
+        out vec3 vP; out vec3 vN; out vec3 vR; out vec3 vRn; flat out uint vId; flat out uint vCol; flat out vec2 vSoot; out float vBurn;
         void main() {
             Piece k; vec3 p, n; if (!place(p, n, k)) { gl_Position = vec4(2, 2, 2, 1); return; }
-            vP = p; vN = n; vR = aP; vRn = aN.xyz; vId = aId; vCol = k.color; vSoot = vec2(k.soot, k.heat); gl_Position = uVP * vec4(p, 1); if (k.body < 8u) gl_Position.z = (gl_Position.z + gl_Position.w) * 0.02 - gl_Position.w;
+            vP = p; vN = n; vR = aP; vRn = aN.xyz; vId = aId; vCol = k.color; vSoot = vec2(k.soot, k.heat); vBurn = max(aN.w, 0.0); gl_Position = uVP * vec4(p, 1); if (k.body < 8u) gl_Position.z = (gl_Position.z + gl_Position.w) * 0.02 - gl_Position.w;
         }
         """;
     public const string ShadowVs = Head + Bodies + "uniform mat4 uLight; out vec3 vR; flat out uint vId; void main() { Piece k; vec3 p, n; vR = aP; vId = aId; if (!place(p, n, k) || k.body < 8u || (aId >> 20 & 15u) == 5u) { gl_Position = vec4(2, 2, 2, 1); return; } gl_Position = uLight * vec4(p, 1); }";
@@ -79,7 +79,7 @@ static class Shaders
     public const string ShadowFs = Head + Leaf + "in vec3 vR; flat in uint vId; void main() { }";
 
     public const string MeshFs = Head + Lit + Leaf + """
-        in vec3 vP; in vec3 vN; in vec3 vR; in vec3 vRn; flat in uint vId; flat in uint vCol; flat in vec2 vSoot; out vec4 o;
+        in vec3 vP; in vec3 vN; in vec3 vR; in vec3 vRn; flat in uint vId; flat in uint vCol; flat in vec2 vSoot; in float vBurn; out vec4 o;
         layout(binding = 1) uniform sampler2DArray uAlb; layout(binding = 2) uniform sampler2DArray uNrm; uniform vec4 uAvg[16]; uniform float uGlass;
         void tex(float layer, float size, float turn, vec3 rn, vec3 tint, float bump, inout S s, float keep) {
             vec3 a = abs(rn); vec2 uv; vec3 T, B; if (a.y > a.x && a.y > a.z) { uv = vR.xz; T = vec3(1, 0, 0); B = vec3(0, 0, 1); } else if (a.x > a.z) { uv = vec2(vR.z, vR.y); T = vec3(0, 0, 1); B = vec3(0, 1, 0); } else { uv = vR.xy; T = vec3(1, 0, 0); B = vec3(0, 1, 0); }
@@ -90,9 +90,10 @@ static class Shaders
             s.n = normalize(tt * im * nm.x * bump + bb * im * nm.y * bump + normalize(vN) * max(nm.z, 0.3));
         }
         void main() {
-            uint m = vId >> 20 & 15u; bool inner = (vId >> 24 & 1u) == 1u, plain = (vId >> 25 & 1u) == 1u; vec3 tint = pow(vec3(vCol & 255u, vCol >> 8 & 255u, vCol >> 16 & 255u) / 255.0, vec3(2.2)); float axis = float(vCol >> 24 & 3u); if (plain) tint = vec3(0.56, 0.57, 0.58);
+            uint m = vId >> 20 & 15u; bool inner = (vId >> 24 & 1u) == 1u, plain = (vId >> 25 & 1u) == 1u, pit = (vId >> 26 & 1u) == 1u, bare = (vId >> 27 & 1u) == 1u; vec3 tint = pow(vec3(vCol & 255u, vCol >> 8 & 255u, vCol >> 16 & 255u) / 255.0, vec3(2.2)); float axis = float(vCol >> 24 & 3u); if (plain) tint = vec3(0.56, 0.57, 0.58);
             vec3 gn = normalize(vN), rn = normalize(vRn); S s; s.a = tint; s.r = 0.7; s.m = 0.0; s.n = gn; s.e = vec3(0); s.coat = 0.0; s.thin = 0.0; vec3 an = abs(rn);
             float nz = texture(uNoise, vR.xy * 0.13 + vR.z * 0.17).r, n2 = texture(uNoise, vR.zy * 0.9 + vR.x * 0.7).g; float vary = 0.90 + 0.2 * fract(float(vId & 0xFFFFFu) * 0.618);
+            if (m == 5u && inner && uGlass > 0.5) { o = vec4(fog(skyBase(vec3(0.3, 0.6, 0.2)) * vec3(0.70, 0.85, 0.82), vP), 0.42); return; }
             if (m == 5u) { if (uGlass < 0.5) discard; vec3 v = normalize(uEye - vP); if (dot(gn, v) < 0.0) gn = -gn; float f = 0.05 + 0.95 * pow(1.0 - max(dot(gn, v), 0.0), 4.0); vec3 r = reflect(-v, gn); vec3 c = skyBase(r) * (f * 0.9 + 0.10); float sp = pow(max(dot(r, SUN), 0.0), 700.0); c += SUNCOL * sp * 5.0 * shadowAt(vP, gn); c = fog(c + vec3(0.05, 0.075, 0.075) * 0.45, vP); o = vec4(c, clamp(f + 0.30, 0.0, 1.0)); return; }
             if (uGlass > 0.5) discard;
             if (m == 0u) { if (inner) tex(11.0, 1.4, 0.0, rn, vec3(0.42, 0.40, 0.37), 1.0, s, 0.7); else tex(0.0, 2.7, 0.0, rn, tint * (0.8 + 0.35 * nz), 0.8, s, 1.0); }
@@ -112,8 +113,9 @@ static class Shaders
             if (inner && m != 3u) s.a *= 0.85 + 0.3 * n2;
             // Rain streaks and splash dirt near the ground keep big walls from looking new.
             if (!inner && m <= 2u) { float st = texture(uNoise, vec2((vR.x + vR.z) * 0.35, vR.y * 0.02)).r; s.a *= 1.0 - 0.30 * smoothstep(0.55, 0.85, st) * (1.0 - an.y); s.a *= mix(0.72, 1.0, smoothstep(0.0, 1.1, vR.y + nz * 0.5)); }
-            float ck = float(vCol >> 26 & 63u) / 63.0; if (ck > 0.02 && !inner && m != 9u) { vec3 q = vR * 2.3 + (vec3(n2, nz, n2) - 0.5) * 0.7; vec3 ip = floor(q), fp = fract(q); float d1 = 9.0, d2 = 9.0; for (int i = 0; i < 27; i++) { vec3 g = vec3(i % 3, i / 3 % 3, i / 9) - 1.0; vec3 h = fract(sin(vec3(dot(ip + g, vec3(127.1, 311.7, 74.7)), dot(ip + g, vec3(269.5, 183.3, 246.1)), dot(ip + g, vec3(113.5, 271.9, 124.6)))) * 43758.5453); float l = length(g + h - fp); if (l < d1) { d2 = d1; d1 = l; } else if (l < d2) d2 = l; } float w = 0.012 + 0.045 * ck; float line = (1.0 - smoothstep(w * 0.35, w, d2 - d1)) * smoothstep(0.62 - ck * 0.45, 0.76 - ck * 0.45, nz * 0.6 + n2 * 0.4); s.a *= 1.0 - 0.72 * line; s.r = mix(s.r, 0.95, line); }
-            float so = clamp(vSoot.x * (0.55 + n2 * 0.9), 0.0, 1.0); s.a = mix(s.a, vec3(0.018, 0.016, 0.015), so * 0.93); s.r = mix(s.r, 0.95, so); s.coat *= 1.0 - so; s.m *= 1.0 - so;
+            float ck = float(vCol >> 26 & 63u) / 63.0; if (ck > 0.02 && !inner && m != 9u) { vec3 q = vR * (m == 3u ? (axis == 0.0 ? vec3(0.5, 6.0, 6.0) : axis == 1.0 ? vec3(6.0, 0.5, 6.0) : vec3(6.0, 6.0, 0.5)) : vec3(2.3)) + (vec3(n2, nz, n2) - 0.5) * 0.7; vec3 ip = floor(q), fp = fract(q); float d1 = 9.0, d2 = 9.0; for (int i = 0; i < 27; i++) { vec3 g = vec3(i % 3, i / 3 % 3, i / 9) - 1.0; vec3 h = fract(sin(vec3(dot(ip + g, vec3(127.1, 311.7, 74.7)), dot(ip + g, vec3(269.5, 183.3, 246.1)), dot(ip + g, vec3(113.5, 271.9, 124.6)))) * 43758.5453); float l = length(g + h - fp); if (l < d1) { d2 = d1; d1 = l; } else if (l < d2) d2 = l; } float w = 0.012 + 0.045 * ck; float line = (1.0 - smoothstep(w * 0.35, w, d2 - d1)) * smoothstep(0.62 - ck * 0.45, 0.76 - ck * 0.45, nz * 0.6 + n2 * 0.4); s.a *= 1.0 - 0.72 * line; s.r = mix(s.r, 0.95, line); }
+            if (bare) { s.a = vec3(0.60, 0.60, 0.58) * (0.7 + 0.5 * n2); s.m = 0.85; s.r = 0.38; s.coat = 0.0; } if (pit) { s.a = vec3(0.012, 0.011, 0.010); s.m = 0.0; s.r = 1.0; s.coat = 0.0; }
+            float sn = texture(uNoise, (an.y > an.x && an.y > an.z ? vR.xz : an.x > an.z ? vR.zy : vR.xy) * 0.31).g; float so = clamp((vSoot.x + vBurn) * (0.45 + sn * 1.1), 0.0, 1.0); s.a = mix(s.a, vec3(0.018, 0.016, 0.015), so * 0.93); s.r = mix(s.r, 0.95, so); s.coat *= 1.0 - so; s.m *= 1.0 - so;
             float heat = vSoot.y * smoothstep(0.45, 0.85, n2 * 0.7 + nz * 0.45 + vSoot.y * 0.18 - 0.1); s.e += vec3(4.2, 0.95, 0.12) * heat * heat * 1.6;
             o = vec4(fog(light(s, vP, gn), vP), 1);
         }

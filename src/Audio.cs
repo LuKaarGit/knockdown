@@ -24,7 +24,7 @@ public sealed class Audio : IDisposable
     /// <summary>Positions are given to OpenAL in the camera's own frame, so left stays left as the player turns.</summary>
     public void Play(Snd s, float3 at, float gain, float pitch, in Camera c, double now, float slow)
     {
-        if (Muted || !_bank.TryGetValue(s, out var k)) return; var gap = s is Snd.Boom or Snd.BigBoom ? .035 : .045; if (_last.TryGetValue(s, out var l) && now - l < gap) return; var d = at - c.Eye; var dist = d.Length(); var heard = gain * k.Gain * k.Ref / MathF.Max(k.Ref, dist); if (heard < .012f) return;
+        if (Muted || !_bank.TryGetValue(s, out var k)) return; var gap = s is Snd.Boom or Snd.BigBoom or Snd.Pistol or Snd.Rifle ? .035 : .045; if (_last.TryGetValue(s, out var l) && now - l < gap) return; var d = at - c.Eye; var dist = d.Length(); var heard = gain * k.Gain * k.Ref / MathF.Max(k.Ref, dist); if (heard < .012f) return;
         // When every voice is busy the quietest one gives way.
         var v = 0; var min = float.MaxValue; for (var i = 0; i < _voices.Length; i++) { var q = now > _until[i] ? -1 : _loud[i] * (float)Math.Min(1, (_until[i] - now) * 2); if (q < min) { min = q; v = i; } } if (min > heard) return; _last[s] = now;
         pitch *= slow; var x = _voices[v]; x.Stop(); x.Buffer = k.B[_r.Next(k.B.Length)]; x.ReferenceDistance = k.Ref; x.Position = dist < .5f ? new(0, 0, -.5f) : new(float3.Dot(d, c.Right), float3.Dot(d, c.Up), -float3.Dot(d, c.Fwd)); x.Gain = Math.Clamp(gain * k.Gain, 0, 1); x.Pitch = Math.Clamp(pitch, .2f, 2.5f); x.Play(); _loud[v] = heard; _until[v] = now + k.Len / pitch;

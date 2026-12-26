@@ -10,6 +10,7 @@ A destruction game with real physics, for Windows and the browser. Walls get hol
 
 - Written in C# directly on [BRUTAL](https://github.com/ahwootech/BRUTAL), with Jolt for the physics. There is no game engine.
 - Buildings are convex pieces glued together. A solver works out the load in every joint and support, and what is overloaded cracks and gives way (`src/Stress.cs`, `src/Break.cs`).
+- The shape of a break comes from where, how hard and at what angle something hits. Metal dents, folds and tears, wood splits along its grain, stone sheds chunks, and glass stars (`src/Hit.cs`).
 - Rubble that has come to rest is fixed in place until something disturbs it, so tens of thousands of still pieces cost almost nothing (`src/Rest.cs`).
 
 ## Build it
@@ -22,7 +23,7 @@ Checks: `Knockdown.exe --tests`, and `Knockdown.exe --bench` or `--bench town` f
 
 ## The browser version
 
-The same C# simulation is compiled to WebAssembly and runs on its own threads. The page (`web/page`) draws it with WebGL 2 and handles input and sound. `docs/play` is the built result.
+The same C# simulation is compiled to WebAssembly and runs on its own threads. The page (`web/page`) draws it with WebGL 2 and handles input and sound. `docs/play` is the built result; it is still the first version, without the pistol, the rifle and the breaking in `src/Hit.cs`.
 
     dotnet workload install wasm-tools
     sh web/native/build.sh <JoltPhysics checkout> st

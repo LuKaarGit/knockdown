@@ -11,7 +11,7 @@ if (args.Contains("--bench")) return Bench.Run(args.Contains("town"));
 if (S("--job-test") is { } jt) return JobTest.Run(jt);
 if (args.Contains("--shot"))
 {
-    App.SelfTest = false; var c = L(S("--cam") ?? "0,2,20,-1.57,0"); var booms = new List<float[]>(); for (var i = 0; i < args.Length; i++) if (args[i] == "--boom") booms.Add(L(args[i + 1]));
+    App.SelfTest = false; App.Clean = args.Contains("--clean"); var c = L(S("--cam") ?? "0,2,20,-1.57,0"); var booms = new List<float[]>(); for (var i = 0; i < args.Length; i++) if (args[i] is "--boom" or "--hit") booms.Add(L(args[i + 1]));
     new App(true, new((int)F("--w", 1600), (int)F("--h", 900))).Shot(S("--shot")!, new(c[0], c[1], c[2]), c[3], c[4], booms, F("--pre", 0), F("--post", 0), (int)F("--tool", -1), args.Contains("--hud"), (int)F("--job", 0), args.Contains("--title")); return 0;
 }
 if (args.Contains("--selftest")) { App.SelfTest = true; App.SnapDir = S("--snaps"); new App(true, new(1920, 1080)).Run(); return 0; }

@@ -142,6 +142,9 @@ public sealed class Poly
     /// <summary>How far a point is outside the solid, measured to the nearest face plane. Cheap and good enough for blast falloff.</summary>
     public float Outside(float3 p) { var m = -1e9f; foreach (var f in F) m = MathF.Max(m, float3.Dot(f.N, p) - f.D); return MathF.Max(0, m); }
 
+    /// <summary>The same solid with every corner moved. The move has to keep each face flat.</summary>
+    public Poly Map(Func<float3, float3> m) => new(F.Select(f => Make([.. f.P.Select(m)], f.Inner)));
+
     public Poly Transformed(floatQuat q, float3 t) => new(F.Select(f => { var g = f; g.P = [.. f.P.Select(p => float3.Transform(p, q) + t)]; g.N = float3.Transform(f.N, q); g.D = float3.Dot(g.N, g.P[0]); return g; }));
 
     /// <summary>Area where two solids sit flush against each other, with its centre and the direction from a to b.</summary>

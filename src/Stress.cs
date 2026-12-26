@@ -32,7 +32,7 @@ public sealed partial class World
                 a.Rough = 0; a.Over.Clear(); for (var i = 0; i < r.P.Length; i++) { var p = r.P[i]; p.Strain = r.Strain[i]; if (p.Strain > 1 && p.Cl == a.Main) a.Over.Add(p); } a.LoadDirty = true;
                 if (r.Fail.Count > 0) a.StressDirty = true;   // something was overloaded, so look again even if those joints have gone meanwhile
                 if (Trace && r.Fail.Count > 0) Console.WriteLine($"    {a.Name} joints {r.Fail.Count} worst {r.Worst:F1} rough {r.Rough} its {r.Its}: " + string.Join(" ", r.Fail.Take(4).Select(b => $"{b.A.M}-{b.B.M}@{b.P.X:F1},{b.P.Y:F1},{b.P.Z:F1}")));
-                foreach (var b in r.Fail) { if (!b.Broken && R() < .25f) { var w = b.P; Fx.Dust(w, b.A.M, .5f, default); if (R() < .3f) Fx.Say(Snd.Creak, w, .5f); } Break(b); }
+                foreach (var b in r.Fail) { if (!b.Broken && R() < .25f) { var w = b.P; Fx.Dust(w, b.A.M, .5f, default); if (R() < .3f) Fx.Say(Snd.Creak, w, .5f); } Fray(b); }
             }
             again:
             if (a.Solve == null && a.Slice == null && a.StressDirty && a.Main is { Static: true, Dead: false } m) { a.StressDirty = false; var g = new Frame6(m); if (Alone) { g.Begin(false); a.Slice = g; } else a.Solve = Task.Run(() => g.Solve(false)); }

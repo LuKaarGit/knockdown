@@ -3,7 +3,7 @@ using Brutal.Numerics;
 
 namespace Knockdown;
 
-public enum Snd { Boom, BigBoom, Stone, Crash, Metal, Wood, Glass, Tinkle, Creak, Swing, Launch, Beep, Click, Thud, Fire, Cash, Win }
+public enum Snd { Boom, BigBoom, Stone, Crash, Metal, Wood, Glass, Tinkle, Creak, Swing, Launch, Beep, Click, Thud, Fire, Cash, Win, Pistol, Rifle, Ricochet }
 
 [StructLayout(LayoutKind.Sequential)] public struct PartGpu { public float3 P; public float Size; public float3 Col; public float A; public float Kind, Rot, Age, Seed; public float3 V; public float Pad; }
 [StructLayout(LayoutKind.Sequential)] public struct ChipGpu { public float3 P; public float Size; public floatQuat Q; public float3 Col; public float Pad; }
@@ -48,6 +48,11 @@ public sealed class Fx
     {
         for (var i = 0; i < n; i++) Add(new Part { Kind = 2, P = at, V = D() * R(2, 9) + new float3(0, 2.5f, 0), Size = R(.015f, .03f), Max = R(.25f, .9f), Lift = -9.8f, Drag = .4f, A = 1, Col = new(9, 4.2f, 1.2f), Seed = R() });
     }
+
+    /// <summary>What a bullet kicks up: a thin jet of dust straight back off the surface.</summary>
+    public void Puffs(float3 at, Mat m, float3 n, float k) { for (var i = 0; i < 4; i++) Add(new Part { Kind = 0, P = at + n * .05f, V = n * R(1, 4.5f) * k + D() * .5f * k, Size = .05f * k, Grow = R(.35f, .8f) * k, Max = R(.5f, 1.3f), Rot = R(0, 6.28f), RotV = R(-1, 1), Lift = -.3f, Drag = 3.2f, A = R(.35f, .6f), Col = Tone(m) * R(.9f, 1.15f), Seed = R() }); }
+    public void Tracer(float3 at, float3 d, float len) { var life = Math.Clamp(len / 260, .02f, .09f); Add(new Part { Kind = 2, P = at, V = d * 260, Size = .012f, Max = life, A = 1, Col = new(9, 6, 2.6f), Seed = R() }); }
+    public void Muzzle(float3 at, float3 d, float k) { for (var i = 0; i < 3; i++) Add(new Part { Kind = 1, P = at + d * (.05f + .06f * i) * k, V = d * 2, Size = R(.05f, .09f) * k, Max = .045f, A = 1, Col = new(1), Rot = R(0, 6), Seed = R() }); Glow(at, new float3(9, 5.5f, 2.4f) * k, 7, .06f); if (R() < .6f) Smoke(at + d * .1f, .07f * k, .55f, .22f); }
 
     public void Flame(float3 at, float s)
     {

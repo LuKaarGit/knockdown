@@ -13,7 +13,7 @@ public sealed class Frame
 {
     public readonly PosePair[] Poses = new PosePair[World.MaxSlots]; public readonly PieceGpu[] Pieces = new PieceGpu[World.MaxPieces]; public readonly PartGpu[] Parts = new PartGpu[Fx.MaxParts]; public readonly ChipGpu[] Chips = new ChipGpu[Fx.MaxChips]; public readonly LightGpu[] Lights = new LightGpu[Fx.MaxLights]; public readonly float4[] Scorch = new float4[Fx.MaxScorch];
     public int Slots, PieceTop, VertTop, PartN, ChipN, LightN, Seq, Epoch, Job, Moving, Bodies, Broken, Count, Armed; public long Stamp; public double Interval = 1 / 60.0, StepMs, Damage, Combo; public float3 Pos, PosPrev, CarFwd, CarVel; public float Shake, Swing, Kick, Bob, Time, Left, Done, EndTime, Rpm, CarHp, CamDist = 6.5f, SimSpeed = 1;
-    public Tool Tool; public readonly int[] Ammo = new int[5]; public bool Fly, Won, Lost, Driving, CanDrive, Title, Settling; public int CarSlot = -1;
+    public Tool Tool; public readonly int[] Ammo = new int[Game.ToolCount]; public bool Fly, Won, Lost, Driving, CanDrive, Title, Settling; public int CarSlot = -1;
 }
 
 public sealed class App
@@ -40,7 +40,7 @@ public sealed class App
         _window.OnKey += (_, key, _, action, _) => { if (action == GlfwKeyAction.Release) _keys.Remove(key); else { _keys.Add(key); if (action == GlfwKeyAction.Press) KeyDown(key); } };
         _window.OnCursorPos += (_, p) => { if (_haveMouse && Playing) Look((float)(p.X - _mouse.X), (float)(p.Y - _mouse.Y)); _mouse = p; _haveMouse = true; };
         _window.OnMouseButton += (_, b, a, _) => { var down = a == GlfwButtonAction.Press; if (b == GlfwMouseButton.Left) { _left = down; if (down) _clicked = true; } if (b == GlfwMouseButton.Right) _right = down; };
-        _window.OnScroll += (_, o) => { if (Playing) Pick(((int)_front.Tool - Math.Sign(o.Y) + 5) % 5, -Math.Sign(o.Y)); };
+        _window.OnScroll += (_, o) => { if (Playing) Pick(((int)_front.Tool - Math.Sign(o.Y) + Game.ToolCount) % Game.ToolCount, -Math.Sign(o.Y)); };
         _window.OnFocus += (_, on) => { if ((int)on == 0) { _keys.Clear(); _left = _right = false; if (Playing && !SelfTest) SetPause(true); } };
     }
 
@@ -50,7 +50,7 @@ public sealed class App
     void SetPause(bool on) { _pause = on; Cursor(on); }
     void Start(int job) { _title = _pause = false; _loading = true; _slow = 1; _yaw = Game.StartYaw(job); _pitch = .02f; _left = _right = false; _savedFor = -1; Cursor(false); _commands.Enqueue(() => { _game.Load(job); _lastPos = _game.Pos; _epoch++; _loading = false; }); }
     void Menu() { _title = true; _pause = false; _slow = 1; Cursor(true); _loading = true; _commands.Enqueue(() => { _game.Load(0); _lastPos = _game.Pos; _epoch++; _loading = false; }); }
-    void Pick(int t, int dir = 0) { for (var i = 0; i < 5 && dir != 0 && _front.Ammo[t] == 0; i++) t = (t + dir + 5) % 5; _commands.Enqueue(() => { if (_game.Ammo[t] != 0 || t == 2 && _game.Charges.Count > 0) { if (_game.Tool != (Tool)t) _game.Kick = 1.6f; _game.Tool = (Tool)t; } }); }
+    void Pick(int t, int dir = 0) { for (var i = 0; i < Game.ToolCount && dir != 0 && _front.Ammo[t] == 0; i++) t = (t + dir + Game.ToolCount) % Game.ToolCount; _commands.Enqueue(() => { if (_game.Ammo[t] != 0 || t == 2 && _game.Charges.Count > 0) { if (_game.Tool != (Tool)t) _game.Kick = 1.6f; _game.Tool = (Tool)t; } }); }
 
     void KeyDown(GlfwKey k)
     {
@@ -61,7 +61,7 @@ public sealed class App
         if (_pause) { if (k == GlfwKey.Enter) SetPause(false); if (k == GlfwKey.R) Start(f.Job); if (k == GlfwKey.Backspace) Menu(); return; }
         switch (k)
         {
-            case >= GlfwKey.Number1 and <= GlfwKey.Number5: Pick(k - GlfwKey.Number1); break;
+            case >= GlfwKey.Number1 and <= GlfwKey.Number7: Pick(k - GlfwKey.Number1); break;
             case GlfwKey.E: _commands.Enqueue(_game.Use); if (!f.Driving && f.CanDrive) _pitch = -.12f; break;
             case GlfwKey.Q: _slow = _slow < 1 ? 1 : .2f; break;
             case GlfwKey.V: _commands.Enqueue(() => { _game.Fly = !_game.Fly; _game.Vel = default; }); break;
@@ -100,7 +100,7 @@ public sealed class App
         }
         _game.Tick(i); Publish(wall);
     }
-    public static bool Still;
+    public static bool Still, Clean;
 
     void Publish(double interval)
     {
@@ -157,18 +157,20 @@ public sealed class App
         }
         else
         {
-            var bob = f.Fly ? 0 : MathF.Sin(f.Bob * 3.0f) * .035f; var d = Game.Dir(_yaw, _pitch); var eye = float3.Lerp(f.PosPrev, f.Pos, alpha) + new float3(0, 1.68f + bob, 0); _cam = new Camera { Eye = eye, Fwd = d, Roll = MathF.Sin(f.Bob * 1.5f) * .003f }; if (_keys.Contains(GlfwKey.LeftShift) && _keys.Contains(GlfwKey.W)) fov += .07f;
+            var bob = f.Fly ? 0 : MathF.Sin(f.Bob * 3.0f) * .035f; var d = Game.Dir(_yaw, _pitch); var eye = float3.Lerp(f.PosPrev, f.Pos, alpha) + new float3(0, 1.68f + bob, 0); _cam = new Camera { Eye = eye, Fwd = d, Roll = MathF.Sin(f.Bob * 1.5f) * .003f }; if (_keys.Contains(GlfwKey.LeftShift) && _keys.Contains(GlfwKey.W)) fov += .07f; if (f.Tool is Tool.Pistol or Tool.Rifle && _right && Playing) fov = f.Tool == Tool.Rifle ? .72f : .95f;
         }
         if (Fixed == null && !_title) { _fov += (fov - _fov) * (1 - MathF.Exp(-dt * 7)); _cam.Fov = _fov; }
         var s = f.Shake * (_title || Fixed != null ? .2f : 1); var t = clock * 27; _cam.Fwd = float3.Normalize(_cam.Fwd + new float3(MathF.Sin(t * 1.1f) + MathF.Sin(t * 2.3f), MathF.Sin(t * 1.7f + 1) + MathF.Sin(t * 2.9f), MathF.Sin(t * 1.3f + 2)) * s * .012f); _cam.Roll += MathF.Sin(t * 1.9f) * s * .015f; _cam.Build(_size.X / (float)_size.Y);
     }
 
+    float _aim;
     /// <summary>The tool in hand is placed here, on the window thread, so it never lags behind the mouse.</summary>
     void Hands(Frame f, float dt)
     {
-        _swayX *= MathF.Exp(-dt * 9); _swayY *= MathF.Exp(-dt * 9); var show = !_title && !f.Driving && Fixed == null; for (var i = 0; i < 5; i++) f.Poses[Game.HandSlot + i].Cur.P = f.Poses[Game.HandSlot + i].Prev.P = new(0, -500, 0); if (!show) return; var c = _cam;
-        var b = f.Fly ? 0 : f.Bob; float bx = MathF.Sin(b * 1.5f) * .012f, by = -MathF.Abs(MathF.Cos(b * 1.5f)) * .014f; var k = f.Kick; var o = f.Tool switch { Tool.Hammer => new float3(.32f, -.42f, .62f), Tool.Rocket => new(.25f, -.27f, .52f), Tool.Charge => new(.27f, -.25f, .72f), Tool.Ball => new(.25f, -.29f, .52f), _ => new(.30f, -.33f, .85f) };
-        float pitch = _swayY * 2, yaw = _swayX * 2, roll = 0; o += new float3(bx + _swayX, by + _swayY - MathF.Max(0, k - 1) * .4f, 0); if (f.Tool is Tool.Rocket or Tool.Ball) { o.Z -= MathF.Min(1, k) * .16f; pitch += MathF.Min(1, k) * .16f; } else if (f.Tool != Tool.Hammer) { o.Z += MathF.Min(1, k) * .12f; pitch -= .35f; yaw += .2f; }
+        _swayX *= MathF.Exp(-dt * 9); _swayY *= MathF.Exp(-dt * 9); var show = !_title && !f.Driving && Fixed == null; for (var i = 0; i < Game.ToolCount; i++) f.Poses[Game.HandSlot + i].Cur.P = f.Poses[Game.HandSlot + i].Prev.P = new(0, -500, 0); if (!show) return; var c = _cam;
+        var b = f.Fly ? 0 : f.Bob; float bx = MathF.Sin(b * 1.5f) * .012f, by = -MathF.Abs(MathF.Cos(b * 1.5f)) * .014f; var k = f.Kick; var o = f.Tool switch { Tool.Hammer => new float3(.32f, -.42f, .62f), Tool.Rocket => new(.25f, -.27f, .52f), Tool.Charge => new(.27f, -.25f, .72f), Tool.Ball => new(.25f, -.29f, .52f), Tool.Pistol => new(.17f, -.20f, .56f), Tool.Rifle => new(.17f, -.20f, .50f), _ => new(.30f, -.33f, .85f) };
+        var gun = f.Tool is Tool.Pistol or Tool.Rifle; _aim += ((gun && _right && Playing ? 1 : 0) - _aim) * (1 - MathF.Exp(-dt * 16)); if (gun) { o = float3.Lerp(o, f.Tool == Tool.Pistol ? new(0, -.101f, .50f) : new(0, -.099f, .36f), _aim); bx *= 1 - _aim * .8f; by *= 1 - _aim * .8f; }
+        float pitch = _swayY * 2, yaw = _swayX * 2, roll = 0; o += new float3(bx + _swayX, by + _swayY - MathF.Max(0, k - 1) * .4f, 0); if (f.Tool is Tool.Rocket or Tool.Ball) { o.Z -= MathF.Min(1, k) * .16f; pitch += MathF.Min(1, k) * .16f; } else if (gun) { var q1 = MathF.Min(1, k); o.Z -= q1 * (f.Tool == Tool.Pistol ? .05f : .035f); pitch += q1 * (f.Tool == Tool.Pistol ? .20f : .035f) * (1 - .6f * _aim); } else if (f.Tool != Tool.Hammer) { o.Z += MathF.Min(1, k) * .12f; pitch -= .35f; yaw += .2f; }
         if (f.Tool == Tool.Hammer) { var t = f.Swing + dt; var wind = t < .06f ? t / .06f : 0; var hit = t is >= .06f and < .15f ? (t - .06f) / .09f : 0; var back = t is >= .15f and < .46f ? (t - .15f) / .31f : t < .15f ? 0 : 1; var a = t < .06f ? .35f * wind : t < .15f ? .35f - 1.95f * hit * hit : -1.6f * (1 - back * back * (3 - 2 * back)); pitch += a - .12f; roll = .28f; yaw += .30f - (t < .46f ? .28f * MathF.Sin(MathF.Min(1, t / .46f) * 3.14f) : 0); o.X -= t < .46f ? .16f * MathF.Sin(MathF.Min(1, t / .46f) * 3.14f) : 0; o.Z += t is > .06f and < .3f ? .12f : 0; }
         var q = floatQuat.CreateFromRotationMatrix(new float4x4(c.Right.X, c.Right.Y, c.Right.Z, 0, c.Up.X, c.Up.Y, c.Up.Z, 0, -c.Fwd.X, -c.Fwd.Y, -c.Fwd.Z, 0, 0, 0, 0, 1)); var r = floatQuat.CreateFromAxisAngle(float3.UnitY, yaw) * floatQuat.CreateFromAxisAngle(float3.UnitX, pitch) * floatQuat.CreateFromAxisAngle(float3.UnitZ, roll);
         var pose = new Pose { P = c.Eye + c.Right * o.X + c.Up * o.Y + c.Fwd * o.Z, Q = floatQuat.Normalize(q * r) }; f.Poses[Game.HandSlot + (int)f.Tool] = new PosePair { Cur = pose, Prev = pose };
@@ -214,8 +216,8 @@ public sealed class App
         else
         {
             var c = new float2(W / 2, H / 2); d.AddCircleFilled(c, 5 * u, new(0, 0, 0, 110)); d.AddCircleFilled(c, 3 * u, White); if (f.CanDrive) Text(d, true, 28, W / 2, H * .58f, White, "E  drive", Align.Center); if (f.Tool == Tool.Charge && f.Armed > 0) Text(d, true, 28, W / 2, H * .62f, Hot, $"Right click  blow {f.Armed} {(f.Armed == 1 ? "charge" : "charges")}", Align.Center);
-            var bw = 214 * u; var gap = 8 * u; var x0 = W / 2 - (bw * 5 + gap * 4) / 2; var y = H - 112 * u;
-            for (var i = 0; i < 5; i++) { var bx = x0 + i * (bw + gap); var on = (int)f.Tool == i; var none = f.Ammo[i] == 0; d.AddRectFilled(new(bx, y), new(bx + bw, y + 54 * u), on ? Hot : new(20, 18, 16, none ? (byte)90 : (byte)165)); var col = on ? Ink : none ? Fade(Dim, .5f) : White; d.AddText(_font, 21 * u, new(bx + 12 * u, y + 16 * u), Fade(col, .75f), $"{i + 1}"); d.AddText(_font, 23 * u, new(bx + 34 * u, y + 15 * u), col, Game.ToolNames[i]); if (f.Ammo[i] >= 0) { var s = $"{f.Ammo[i]}"; var ww = _bold.CalcTextSizeA(22 * u, float.MaxValue, 0, s).X; d.AddText(_bold, 22 * u, new(bx + bw - 12 * u - ww, y + 11 * u), col, s); } }
+            var bw = 186 * u; var gap = 8 * u; var x0 = W / 2 - (bw * Game.ToolCount + gap * (Game.ToolCount - 1)) / 2; var y = H - 112 * u;
+            for (var i = 0; i < Game.ToolCount; i++) { var bx = x0 + i * (bw + gap); var on = (int)f.Tool == i; var none = f.Ammo[i] == 0; d.AddRectFilled(new(bx, y), new(bx + bw, y + 54 * u), on ? Hot : new(20, 18, 16, none ? (byte)90 : (byte)165)); var col = on ? Ink : none ? Fade(Dim, .5f) : White; d.AddText(_font, 21 * u, new(bx + 12 * u, y + 16 * u), Fade(col, .75f), $"{i + 1}"); d.AddText(_font, 23 * u, new(bx + 30 * u, y + 15 * u), col, Game.ToolNames[i]); if (f.Ammo[i] >= 0) { var s = $"{f.Ammo[i]}"; var ww = _bold.CalcTextSizeA(22 * u, float.MaxValue, 0, s).X; d.AddText(_bold, 22 * u, new(bx + bw - 12 * u - ww, y + 11 * u), col, s); } }
             if (f.Time < 45 || f.Job == 0 && f.Time < 90) Help(d, "Shift  run     Q  slow motion     V  fly     E  drive     R  rebuild     Esc  menu");
         }
 
@@ -235,7 +237,7 @@ public sealed class App
         float W = _size.X, H = _size.Y, u = _scale, w = 460 * u, x = W / 2 - w / 2, y = H * .30f, h = 62 * u; Text(d, true, 64, W / 2, H * .17f, White, "Paused", Align.Center); if (_dirtyBest) { _dirtyBest = false; Store(); }
         if (Button(d, x, y, w, h, "", "Keep going", "Enter")) SetPause(false); if (Button(d, x, y + 72 * u, w, h, "", "Rebuild the town", "R")) Start(f.Job); if (Button(d, x, y + 144 * u, w, h, "", "Choose a job", "Backspace")) Menu();
         if (Button(d, x, y + 216 * u, w, h, "", "Mouse speed", $"{_sens * 100:F0}%")) _sens = _sens >= 2 ? .4f : _sens + .2f; if (Button(d, x, y + 288 * u, w, h, "", "Sound", _audio is { Muted: false } ? "On" : "Off") && _audio != null) _audio.Muted = !_audio.Muted;
-        Text(d, false, 22, W / 2, y + 376 * u, White, "W A S D move    Shift run    Space jump    Left click use tool    Right click blow charges    Wheel or 1 to 5 change tool", Align.Center); Text(d, false, 22, W / 2, y + 408 * u, White, "E drive    Q slow motion    V fly    F3 numbers    F11 full screen", Align.Center);
+        Text(d, false, 22, W / 2, y + 376 * u, White, "W A S D move    Shift run    Space jump    Left click use tool    Right click aim, or blow charges    Wheel or 1 to 7 change tool", Align.Center); Text(d, false, 22, W / 2, y + 408 * u, White, "E drive    Q slow motion    V fly    F3 numbers    F11 full screen", Align.Center);
     }
 
     void Title(ImDrawListPtr d)
@@ -252,7 +254,8 @@ public sealed class App
     public void Shot(string path, float3 eye, float yaw, float pitch, List<float[]> booms, float pre, float post, int tool, bool hud, int job, bool title)
     {
         using var gl = new OpenGlBackend(); _size = _window.FramebufferSize; Still = true; _title = title; if (job > 0) { _game.Load(job); } if (tool < 0) Fixed = (eye, yaw, pitch); else { _game.Pos = eye; _game.Fly = true; _game.Tool = (Tool)tool; } if (title) Fixed = null; _yaw = yaw; _pitch = pitch; NoHud = !hud; _input = new Input { Yaw = yaw, Pitch = pitch };
-        void Run(float s) { for (var t = 0f; t < s; t += World.Dt) { OneStep(1 / 60.0); if (_game.W.Assemblies.Any(a => a.Solve is { IsCompleted: false })) Thread.Sleep(5); } } Run(pre + .05f); foreach (var b in booms) { _game.W.Explode(new(b[0], b[1], b[2]), b[3], b[4]); Run(b.Length > 5 ? b[5] : .05f); } Run(post);
+        void Run(float s) { for (var t = 0f; t < s; t += World.Dt) { OneStep(1 / 60.0); if (_game.W.Assemblies.Any(a => a.Solve is { IsCompleted: false })) Thread.Sleep(5); } } Run(pre + .05f); foreach (var b in booms) if (b.Length > 6) { _game.Test((int)b[0], new(b[1], b[2], b[3]), new(b[4], b[5], b[6]), b.Length > 7 ? (int)b[7] : 1, b.Length > 8 ? b[8] : 0, Run); } else { _game.W.Explode(new(b[0], b[1], b[2]), b[3], b[4]); Run(b.Length > 5 ? b[5] : .05f); } Run(post);
+        if (Clean) { _game.Fx.Clear(); foreach (var p in _game.W.Pieces) if (p != null) p.Burn = 0; Publish(1 / 60.0); }
         Render(null, gl, 40, 1 / 60f, true); OpenGl.Finish(); var sw = Stopwatch.StartNew(); for (var i = 0; i < 20; i++) Render(null, gl, 40, 1 / 60f, true); OpenGl.Finish(); Console.WriteLine($"SHOT {Path.GetFileName(path)} draw={sw.Elapsed.TotalMilliseconds / 20:F2} ms step={_front.StepMs:F1} ms moving={_front.Moving} pieces={_front.Count} parts={_front.PartN}");
         Renderer.Profile = true; Renderer.Times.Clear(); for (var i = 0; i < 10; i++) Render(null, gl, 40, 1 / 60f, true); Console.WriteLine("  ms by pass: " + string.Join(", ", Renderer.Times.Select(t => $"{t.Key} {t.Value / 10:F2}"))); Renderer.SavePng(_size, path); _game.Dispose();
     }
@@ -273,8 +276,8 @@ public sealed class App
             case 1 when !_loading && since > 2: Next("load"); break;
             case 2: _keys.Add(GlfwKey.W); if (since > 2) { _keys.Clear(); Next("walk"); } break;
             case 3: Face(new(16, 3 + 4 * MathF.Sin((float)t * 2), -14 + 6 * MathF.Sin((float)t))); _left = true; if (since > 9) { _left = false; Next("rockets at the office"); } break;
-            case 4 when since > 6: Next("aftermath"); KeyDown(GlfwKey.Q); break;
-            case 5: _left = true; Face(new(-14, 2, -14)); if (since > 3) { _left = false; KeyDown(GlfwKey.Q); Next("slow motion"); KeyDown(GlfwKey.Number5); } break;
+            case 4 when since > 6: Next("aftermath"); KeyDown(GlfwKey.Q); KeyDown(GlfwKey.Number7); break;
+            case 5: _left = true; Face(new(-14, 2, -14)); if (since > 3) { _left = false; KeyDown(GlfwKey.Q); Next("rifle in slow motion"); KeyDown(GlfwKey.Number5); } break;
             case 6: Face(new(-14, 1 + (float)since % 3, -14)); _left = (int)(since * 4) % 2 == 0; if (since > 8) { _left = false; Next("meteors"); Start(4); } break;
             case 7 when !_loading && since > 2: Next("rush hour load"); _commands.Enqueue(() => { var c = _game.Cars[0]; foreach (var k in _game.Cars) if (float3.Distance(k.Body.WCom, new(-1.6f, 0, 14)) < float3.Distance(c.Body.WCom, new(-1.6f, 0, 14))) c = k; _game.Pos = c.Body.WCom + new float3(1.9f, -.3f, 0); _game.Use(); }); _keys.Add(GlfwKey.W); break;
             case 8: if (since > 3 && since < 3.05) Console.WriteLine($"   speed after 3 s: {f.CarVel.Length() * 3.6f:F0} km/h at {f.Pos}"); if (since > 3) _keys.Add(GlfwKey.D); if (since > 9) { _keys.Clear(); Next("driving, full gas then hard right"); KeyDown(GlfwKey.E); _tStage = 9; } break;

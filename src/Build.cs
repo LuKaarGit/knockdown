@@ -175,7 +175,7 @@ public sealed class Build(World w)
                 Whole(Poly.Prism([P(j, r0 - t, y0), P(j, r0, y0), P(j + 1, r0, y0), P(j + 1, r0 - t, y0)], [P(j, r1 - t, y1), P(j, r1, y1), P(j + 1, r1, y1), P(j + 1, r1 - t, y1)]), Mat.Brick, col);
             }
         }
-        return End(2.6f, .9f, false, 2.6f);
+        return End(3.8f, .9f, false, 3.8f);
     }
 
     public Assembly WaterTower(float x, float z)
